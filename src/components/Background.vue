@@ -2,14 +2,23 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useAppStore } from '@/stores/app'
 
+type MediaBackgroundType = 'image' | 'video'
+
 const appStore = useAppStore()
 
 const isLoaded = ref(false)
 const hasError = ref(false)
+const detectedBackgroundType = ref<MediaBackgroundType | null>(null)
 
 const showBackground = computed(() => appStore.backgroundEnabled)
 const currentUrl = computed(() => showBackground.value ? appStore.currentBackgroundUrl : '')
 const backgroundType = computed(() => appStore.backgroundType)
+const resolvedBackgroundType = computed<MediaBackgroundType | null>(() => {
+  if (backgroundType.value === 'auto') {
+    return detectedBackgroundType.value
+  }
+  return backgroundType.value
+})
 const hasCustomBackground = computed(() => showBackground.value && !!currentUrl.value)
 const showBackgroundOverlay = computed(() => hasCustomBackground.value && appStore.backgroundOverlay > 0)
 
@@ -17,7 +26,7 @@ const backgroundStyle = computed(() => {
   const blur = appStore.backgroundBlur
   return {
     filter: blur > 0 ? `blur(${blur}px)` : 'none',
-    opacity: appStore.backgroundType === 'video' && !isLoaded.value ? 0 : 1,
+    opacity: resolvedBackgroundType.value === 'video' && !isLoaded.value ? 0 : 1,
   }
 })
 
@@ -45,7 +54,7 @@ const showLoadedBackground = computed(() =>
 )
 
 const showMediaBackground = computed(() =>
-  hasCustomBackground.value && !hasError.value && (backgroundType.value === 'video' || showLoadedBackground.value),
+  hasCustomBackground.value && !hasError.value && !!resolvedBackgroundType.value && (resolvedBackgroundType.value === 'video' || showLoadedBackground.value),
 )
 
 const showDefaultBackground = computed(() => !hasCustomBackground.value)
@@ -68,18 +77,27 @@ function clearImageLoader() {
   }
 }
 
-function loadImage(url: string) {
+function loadImage(url: string, fallbackToVideo = false) {
   isLoaded.value = false
   hasError.value = false
+  detectedBackgroundType.value = null
 
   clearImageLoader()
 
   imageLoader = new Image()
   imageLoader.onload = () => {
+    detectedBackgroundType.value = 'image'
     isLoaded.value = true
     hasError.value = false
   }
   imageLoader.onerror = () => {
+    if (fallbackToVideo) {
+      detectedBackgroundType.value = 'video'
+      isLoaded.value = false
+      hasError.value = false
+      return
+    }
+
     isLoaded.value = false
     hasError.value = true
   }
@@ -99,6 +117,7 @@ function resetBackgroundState() {
 
   isLoaded.value = false
   hasError.value = false
+  detectedBackgroundType.value = null
 }
 
 function handleVideoLoaded() {
@@ -121,8 +140,12 @@ watch([showBackground, currentUrl, backgroundType], ([enabled, url, type]) => {
   }
   else if (url && type === 'video') {
     clearImageLoader()
+    detectedBackgroundType.value = 'video'
     isLoaded.value = false
     hasError.value = false
+  }
+  else if (url && type === 'auto') {
+    loadImage(url, true)
   }
 }, { immediate: true })
 
@@ -174,12 +197,12 @@ onUnmounted(() => {
     <Transition name="fade">
       <div v-if="showMediaBackground" class="background-media" :style="backgroundStyle">
         <div
-          v-if="backgroundType === 'image'"
+          v-if="resolvedBackgroundType === 'image'"
           class="background-image"
           :style="{ backgroundImage: `url(${currentUrl})` }"
         />
         <video
-          v-else-if="backgroundType === 'video'"
+          v-else-if="resolvedBackgroundType === 'video'"
           ref="videoRef"
           class="background-video"
           :src="currentUrl ?? undefined"

@@ -1,6 +1,6 @@
 import type { PublicSettings } from '@/utils/api'
 import type { ByteDecimalsConfig } from '@/utils/helper'
-import { usePreferredDark, useStorageAsync } from '@vueuse/core'
+import { useMediaQuery, usePreferredDark, useStorageAsync } from '@vueuse/core'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 
@@ -9,6 +9,7 @@ type Lang = 'zh-CN' | 'en-US'
 type NodeViewMode = 'card' | 'list'
 type RpcTransportMode = 'websocket' | 'http'
 type EarthViewMode = 'earth' | 'earth-stop' | 'maps' | 'cards' | 'hide'
+type BackgroundType = 'auto' | 'image' | 'video'
 
 /** 固定的字节精度配置 */
 const BYTE_DECIMALS: ByteDecimalsConfig = {
@@ -206,15 +207,15 @@ const useAppStore = defineStore('app', () => {
     return false
   })
 
-  const backgroundType = computed<'image' | 'video'>(() => {
+  const backgroundType = computed<BackgroundType>(() => {
     const settings = publicSettings.value?.theme_settings
     if (settings && typeof settings.backgroundType === 'string') {
       const type = settings.backgroundType
-      if (type === 'image' || type === 'video') {
+      if (type === 'auto' || type === 'image' || type === 'video') {
         return type
       }
     }
-    return 'image'
+    return 'auto'
   })
 
   const lightBackgroundUrl = computed<string>(() => {
@@ -229,6 +230,22 @@ const useAppStore = defineStore('app', () => {
     const settings = publicSettings.value?.theme_settings
     if (settings && typeof settings.darkBackgroundUrl === 'string') {
       return settings.darkBackgroundUrl.trim()
+    }
+    return ''
+  })
+
+  const mobileLightBackgroundUrl = computed<string>(() => {
+    const settings = publicSettings.value?.theme_settings
+    if (settings && typeof settings.mobileLightBackgroundUrl === 'string') {
+      return settings.mobileLightBackgroundUrl.trim()
+    }
+    return ''
+  })
+
+  const mobileDarkBackgroundUrl = computed<string>(() => {
+    const settings = publicSettings.value?.theme_settings
+    if (settings && typeof settings.mobileDarkBackgroundUrl === 'string') {
+      return settings.mobileDarkBackgroundUrl.trim()
     }
     return ''
   })
@@ -259,6 +276,7 @@ const useAppStore = defineStore('app', () => {
 
   // 使用 VueUse 的 usePreferredDark 检测系统主题偏好
   const prefersDark = usePreferredDark()
+  const isMobileViewport = useMediaQuery('(max-width: 767px)')
 
   watch(themeMode, (mode) => {
     if (!isValidThemeMode(mode)) {
@@ -276,16 +294,20 @@ const useAppStore = defineStore('app', () => {
 
   const resolvedThemeMode = computed<'light' | 'dark'>(() => isDark.value ? 'dark' : 'light')
 
-  // 计算属性：当前主题模式下的背景 URL
+  // 计算属性：当前设备和主题模式下的背景 URL
   const currentBackgroundUrl = computed<string>(() => {
     if (!backgroundEnabled.value) {
       return ''
     }
 
     if (resolvedThemeMode.value === 'dark') {
-      return darkBackgroundUrl.value
+      return isMobileViewport.value
+        ? mobileDarkBackgroundUrl.value || darkBackgroundUrl.value
+        : darkBackgroundUrl.value
     }
-    return lightBackgroundUrl.value
+    return isMobileViewport.value
+      ? mobileLightBackgroundUrl.value || lightBackgroundUrl.value
+      : lightBackgroundUrl.value
   })
 
   function updateThemeMode(mode?: ThemeMode) {
@@ -336,6 +358,8 @@ const useAppStore = defineStore('app', () => {
     backgroundType,
     lightBackgroundUrl,
     darkBackgroundUrl,
+    mobileLightBackgroundUrl,
+    mobileDarkBackgroundUrl,
     currentBackgroundUrl,
     backgroundBlur,
     backgroundOverlay,
